@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from artifact_memory.conformance_cli import run_conformance_cli
+from artifact_memory.manifest_check_capture import capture_completed_manifest_check
 from artifact_memory.manifest_conformance import render_manifest_conformance_receipt, run_manifest_conformance
 
 
@@ -25,6 +26,9 @@ def main(argv: list[str] | None = None) -> int:
         mismatch_message="portable manifest conformance receipt does not match checked evidence",
         render_receipt=render_manifest_conformance_receipt,
         expected_markdown=Path("receipt.md"),
+        checked_completion=lambda fixture, run_check: capture_completed_manifest_check(
+            ROOT, DEFAULT_FIXTURE, fixture, run_check
+        ),
     )
 
 

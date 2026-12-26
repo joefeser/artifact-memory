@@ -95,7 +95,7 @@ def capture_verification(vault: Path, source: Path, result: dict[str, Any]) -> d
     if result["outcome"] != "verified":
         return {"outcome": "not-attempted", "reason": "verification-not-successful"}
     receipt = result["receipt"]
-    data = canonical_bytes({
+    return _store_completion_observation(vault, source, {
         "kind": "filesystem-verification-completion-v1",
         "verification_outcome": "verified",
         "expected_manifest_ref": result["manifest_ref"],
@@ -105,6 +105,13 @@ def capture_verification(vault: Path, source: Path, result: dict[str, Any]) -> d
         "accounted_entry_count": receipt["accounted_entry_count"],
         "authority_boundary": "captured observation only; no knowledge admission or authority",
     })
+
+
+def _store_completion_observation(
+    vault: Path, source: Path, observation: dict[str, Any]
+) -> dict[str, Any]:
+    """Storage seam for fixed, producer-owned projections, not arbitrary submissions."""
+    data = canonical_bytes(observation)
     try:
         destination = _private_destination(vault, source, sha256_bytes(data).removeprefix("sha-256:"))
         if destination is None:
