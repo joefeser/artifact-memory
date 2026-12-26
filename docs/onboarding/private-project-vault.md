@@ -47,6 +47,43 @@ same local access controls as the canonical records.
 The directory name does not imply encryption or backup. Configure those
 properties separately and record only accurate coverage claims.
 
+## Capture a verification at completion
+
+On a checkout that includes the
+[#166 capture slice](https://github.com/joefeser/artifact-memory/issues/166), a
+local workflow that already verifies a manifest can opt into capture on the
+same command:
+
+```bash
+artifact-memory verify "$INPUT_DIR" "$MANIFEST_JSON" --capture-vault "$AM_VAULT_ROOT" --json
+```
+
+Use an existing, operator-approved POSIX vault with owner-only mode bits and
+no ACL granting other users access. On macOS, use local storage that supports
+ACL inspection; capture rejects any extended ACL on the vault directory or
+an existing object-storage directory it will traverse, and rejects uncertain
+inspection results. Place the vault outside Git worktrees and keep
+it separate from the input tree (neither may contain the other). Don't
+rearrange its storage layout while capture is running. Keep the command
+output private too: the unchanged verification result may contain details
+omitted from capture. Use `--policy` as usual for a non-default scan policy.
+
+The hook stores only the expected and observed manifest references, tree and
+policy digests, entry count, and successful verification outcome under the
+vault's content-addressed `objects/` directory. It never copies the pack,
+manifest, file contents, paths, or raw scan receipt, and writes no knowledge
+or admission record. Capture records a verified state, not a log of every
+attempt: re-verifying the same facts returns `duplicate` without another
+object. A different verified state can produce a different object.
+
+With the flag, `capture.outcome` is `captured`, `duplicate`, `failed`, or
+`not-attempted` if verification did not succeed. Capture failure exits `2`
+even if the main `outcome` is still `verified`. After correcting the local
+storage problem, repeat the verification to retry. Without the flag,
+verification behaves as before. Capture does not perform backup, sync,
+disclosure, or knowledge admission; those remain separate operations. This
+slice does not install a shared agent hook or contact a service.
+
 ## Create one record outside the repository
 
 Choose a private root and create it with owner-only permissions:
