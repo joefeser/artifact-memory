@@ -272,11 +272,23 @@ def validate_manifest_identity(manifest: dict[str, Any], path: str = "$") -> Non
     if entry_paths != sorted(entry_paths) or len(entry_paths) != len(set(entry_paths)):
         raise ValidationFailure("manifest-entry-order-invalid", "manifest paths must be unique and sorted", f"{path}.entries")
     directory_paths: set[str] = set()
+    complete_path_keys: set[str] | None = set() if manifest["completeness"] == "complete" else None
     for index, entry in enumerate(entries):
         entry_path = entry["path"]
         entry_pointer = f"{path}.entries[{index}]"
         if not _is_normalized_relative_path(entry_path):
             raise ValidationFailure("manifest-path-invalid", "manifest path is not normalized", f"{entry_pointer}.path")
+        # Case-sensitive identities remain unchanged; completeness separately
+        # promises the scanner did not observe a portability collision.
+        if complete_path_keys is not None:
+            key = entry_path.casefold()
+            if key in complete_path_keys:
+                raise ValidationFailure(
+                    "manifest-complete-path-collision",
+                    "complete manifest contains a case-folded path collision",
+                    f"{entry_pointer}.path",
+                )
+            complete_path_keys.add(key)
         normalized = PurePosixPath(entry_path)
         parent = normalized.parent
         while parent != PurePosixPath("."):

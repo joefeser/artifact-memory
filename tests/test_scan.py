@@ -432,6 +432,29 @@ class ScanTests(unittest.TestCase):
             self.assertEqual([entry["path"] for entry in manifest["entries"]], ["Case.txt", "case.txt"])
             self.assertEqual(receipt["diagnostics"][0]["code"], "collision")
 
+    def test_complete_manifest_rejects_casefold_collision_without_rejecting_partial_evidence(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            walk = iter([(root / "Case.txt", "file"), (root / "case.txt", "file")])
+            with (
+                patch("artifact_memory.scan._walk", return_value=walk),
+                patch("artifact_memory.scan._hash_regular_file", return_value=(9, "sha-256:" + "a" * 64)),
+            ):
+                partial, receipt = scan_path(root)
+
+        def reidentify(manifest):
+            body = {key: value for key, value in manifest.items() if key not in {"manifest_id", "tree_digest"}}
+            return {**body, "manifest_id": scan_module._manifest_id(body), "tree_digest": scan_module._tree_digest(body["entries"])}
+
+        self.assertEqual(receipt["outcome"], "partial")
+        validate_manifest_identity(partial)
+        complete = reidentify({**partial, "completeness": "complete"})
+        self.assertEqual(complete["tree_digest"], partial["tree_digest"])
+        validate_manifest_identity(reidentify({**complete, "entries": partial["entries"][:1]}))
+        with self.assertRaises(ValidationFailure) as raised:
+            validate_manifest_identity(complete)
+        self.assertEqual(raised.exception.code, "manifest-complete-path-collision")
+
     def test_resource_limit_and_cancellation_are_distinct(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
