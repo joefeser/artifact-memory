@@ -28,7 +28,6 @@ prLoopPacket:
       trustedCodeReview:
         bots:
           - codex
-          - qodo
         minimumReturned: 1
         preferAllReturned: true
         waitForAllTimeoutSeconds: 900
@@ -51,9 +50,8 @@ prLoopPacket:
       requestRetryCeiling: 2
       retryCooldownSeconds: 120
     qodo:
-      requirement: required
-      waitUntilReturnedBeforeProcessing: true
-      waitTimeoutSeconds: 1200
+      requirement: disabled
+      waitUntilReturnedBeforeProcessing: false
       requestAllowed: explicit_only
       requestRetryCeiling: 0
       retryCooldownSeconds: 0

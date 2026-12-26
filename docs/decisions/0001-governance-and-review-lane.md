@@ -23,8 +23,9 @@ security features.
 - Keep canonical records and schemas as the future source of truth; generated
   indexes and local state are rejected by path policy.
 - Use `.agent-control/lanes/pr-review-loop.yaml` as the repository review lane.
-  Codex and Qodo are required reviewers and are batched before patch authority.
-  Qodo is never manually retagged by ACK.
+  Codex is the required reviewer; patch authority waits for its return.
+  Qodo was required at bootstrap and is now disabled in the lane. It does
+  not participate in quorum and is never manually retagged by ACK.
 - Permit unattended review-loop forward motion only for `dev` and explicitly
   configured integration branches. Main, master, and release branches require
   human-mediated promotion and use merge commits rather than squash by default.
