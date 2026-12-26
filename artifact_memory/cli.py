@@ -15,6 +15,7 @@ from .codex_history import (
     sanitize_private_import_receipt,
     write_import_bundle,
 )
+from .completion_capture import capture_verification
 from .context import (
     CONTEXT_READ_SCHEMAS,
     ContextFailure,
@@ -220,6 +221,7 @@ def main(argv: list[str] | None = None) -> int:
     verify.add_argument("root", type=Path)
     verify.add_argument("manifest", type=Path)
     verify.add_argument("--policy", type=Path, help="exact digest-bound scan policy used by the manifest")
+    verify.add_argument("--capture-vault", type=Path, help="capture a successful verification in an existing private local vault")
     verify.add_argument("--json", action="store_true", dest="as_json")
     diff = subparsers.add_parser("diff")
     diff.add_argument("before", type=Path)
@@ -659,12 +661,14 @@ def main(argv: list[str] | None = None) -> int:
             if not isinstance(manifest, dict) or (policy is not None and not isinstance(policy, dict)):
                 raise ValidationFailure("invalid-input", "manifest and policy must be JSON objects")
         except ValidationFailure as exc:
-            _receipt({"outcome": "rejected", "diagnostics": [{"code": exc.code, "message": exc.message}]}, args.as_json)
-            return EXIT_INVALID
-        result = verify_path(args.root, manifest, policy=policy)
+            result = {"outcome": "rejected", "diagnostics": [{"code": exc.code, "message": exc.message}]}
+        else:
+            result = verify_path(args.root, manifest, policy=policy)
+        if args.capture_vault is not None:
+            result["capture"] = capture_verification(args.capture_vault, args.root, result)
         _receipt(result, args.as_json)
         if result["outcome"] == "verified":
-            return EXIT_OK
+            return EXIT_INVALID if result.get("capture", {}).get("outcome") == "failed" else EXIT_OK
         return EXIT_UNSUPPORTED if result["outcome"] in {"policy-required", "unsupported"} else EXIT_INVALID
     if args.command == "diff":
         try:
