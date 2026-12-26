@@ -59,7 +59,10 @@ artifact-memory verify "$INPUT_DIR" "$MANIFEST_JSON" --capture-vault "$AM_VAULT_
 ```
 
 Use an existing, operator-approved POSIX vault with owner-only mode bits and
-no ACL granting other users access. Place it outside Git worktrees and keep
+no ACL granting other users access. On macOS, use local storage that supports
+ACL inspection; capture rejects any extended ACL on the vault directory or
+an existing object-storage directory it will traverse, and rejects uncertain
+inspection results. Place the vault outside Git worktrees and keep
 it separate from the input tree (neither may contain the other). Don't
 rearrange its storage layout while capture is running. Keep the command
 output private too: the unchanged verification result may contain details

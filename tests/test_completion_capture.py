@@ -1,3 +1,5 @@
+import ctypes
+import errno
 import json
 import os
 import subprocess
@@ -5,9 +7,11 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from artifact_memory.canonical import sha256_bytes
-from artifact_memory.scan import make_scan_policy, scan_path
+from artifact_memory.completion_capture import capture_verification
+from artifact_memory.scan import make_scan_policy, scan_path, verify_path
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -158,6 +162,49 @@ class VerifyCompletionCaptureTests(unittest.TestCase):
         self.assertEqual(status, 2)
         self.assertEqual(result["capture"]["reason"], "capture-vault-unsafe")
         self.assertEqual(list(outside.iterdir()), [])
+
+    @unittest.skipUnless(sys.platform == "darwin", "requires macOS extended ACLs")
+    def test_macos_rejects_acl_on_owner_mode_capture_root_and_object_directory(self):
+        objects = self.vault / "objects"
+        objects.mkdir(mode=0o700)
+        for directory in (self.vault, objects):
+            with self.subTest(directory=directory.name):
+                subprocess.run(
+                    ["/bin/chmod", "+a", "everyone allow list,search,readattr", directory],
+                    check=True, capture_output=True,
+                )
+                try:
+                    self.assertEqual(directory.stat().st_mode & 0o777, 0o700)
+                    status, result = self.capture()
+                    self.assertEqual(status, 2)
+                    self.assertEqual(result["outcome"], "verified")
+                    self.assertEqual(result["capture"], {"outcome": "failed", "reason": "capture-vault-unsafe"})
+                    self.assertEqual(list(objects.iterdir()), [])
+                finally:
+                    subprocess.run(["/bin/chmod", "-N", directory], check=True, capture_output=True)
+
+        status, result = self.capture()
+        self.assertEqual(status, 0)
+        self.assertEqual(result["capture"]["outcome"], "captured")
+
+    @unittest.skipUnless(sys.platform == "darwin", "requires macOS extended ACLs")
+    def test_macos_acl_inspection_failure_does_not_capture(self):
+        verified = verify_path(self.source, json.loads(self.manifest.read_text(encoding="utf-8")))
+        self.assertEqual(verified["outcome"], "verified")
+        native = mock.Mock()
+
+        def failed_lookup(fd, acl_type):
+            ctypes.set_errno(errno.EIO)
+            return None
+
+        native.acl_get_fd_np.side_effect = failed_lookup
+        with mock.patch("artifact_memory.completion_capture.ctypes.CDLL", return_value=native):
+            self.assertEqual(capture_verification(self.vault, self.source, verified), {
+                "outcome": "failed", "reason": "capture-vault-unsafe",
+            })
+        native.acl_get_fd_np.assert_called_once()
+        native.acl_free.assert_not_called()
+        self.assertEqual(list(self.vault.iterdir()), [])
 
     def test_damaged_existing_capture_is_not_a_duplicate(self):
         self.assertEqual(self.capture()[0], 0)
