@@ -55,3 +55,8 @@ release or portable custody attestation. Existing backup/restore contracts
 and receipts are unchanged. No scheduling, alerts, owner exceptions,
 deployment enforcement, WITS, HTTP or other integrations are part of this
 slice.
+
+For a proposed operation, the separate [local recovery
+preflight](v0-local-recovery-preflight.md) adds an operator-supplied
+operation boundary. This command alone cannot establish that the recovery
+copy remains outside it.

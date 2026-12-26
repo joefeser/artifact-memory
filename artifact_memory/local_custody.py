@@ -11,11 +11,13 @@ from typing import Any
 from .canonical import canonical_bytes, sha256_bytes
 from .extensions import ExtensionFailure, preserve_extensions
 from .scan import ScanLimits, make_scan_policy, scan_path, validate_manifest_identity
-from .validator import ValidationFailure, load_json_bytes
+from .schema_resources import load_schema
+from .validator import ValidationFailure, load_json_bytes, validate
 
 EXPECTATION = "artifact-memory/local-custody-expectation/v1"
 EVIDENCE = "artifact-memory/local-custody-evidence/v1"
 AUTHORITY = "local operator evidence only; no execution, disclosure, or teardown authority"
+PREFLIGHT_AUTHORITY = "local recovery evidence only; not approval, deployment, or teardown authority"
 COMMON = {"scope_ref", "endpoint_ref", "source_manifest_digest"}
 OBSERVATION = COMMON | {"snapshot_id", "observed_at"}
 EXTRA = {
@@ -184,19 +186,74 @@ def _read(path: Path) -> Any:
     return value
 
 
+def _read_inputs(
+    expectation: Path, evidence: Path, manifest: Path | None,
+) -> tuple[dict[str, Any], dict[str, Any] | None, dict[str, Any] | None]:
+    expected = _read(expectation)
+    try:
+        observed = _read(evidence)
+    except FileNotFoundError:
+        observed = None
+    return expected, observed, _read(manifest) if manifest is not None else None
+
+
 def check_local_custody(
     expectation: Path, evidence: Path, manifest: Path | None, restored_tree: Path | None,
 ) -> dict[str, Any]:
     try:
-        expected = _read(expectation)
-        try:
-            observed = _read(evidence)
-        except FileNotFoundError:
-            observed = None
-        manifest_value = _read(manifest) if manifest is not None else None
+        expected, observed, manifest_value = _read_inputs(expectation, evidence, manifest)
         return assess_local_custody(
             expected, observed, now=datetime.now(timezone.utc),
             manifest=manifest_value, restored_tree=restored_tree,
         )
     except (OSError, ValidationFailure, ValueError, RecursionError):
         return {"outcome": "not-verified", "reason": "input-unavailable-or-invalid", "authority_boundary": AUTHORITY}
+
+
+def _blocked(reason: str) -> dict[str, Any]:
+    return {"outcome": "blocked", "reason": reason, "authority_boundary": PREFLIGHT_AUTHORITY}
+
+
+def _assess_recovery_preflight(
+    intent: dict[str, Any], expected: dict[str, Any], evidence: dict[str, Any] | None,
+    *, now: datetime, manifest: dict[str, Any] | None, restored_tree: Path | None,
+) -> dict[str, Any]:
+    location = intent["recovery_location"]
+    try:
+        _expectation(expected, now)
+    except ValueError:
+        return _blocked("invalid-expectation")
+    if intent["scope_ref"] != expected["scope_ref"]:
+        return _blocked("wrong-operation-scope")
+    if location["endpoint_ref"] != expected["endpoint_ref"]:
+        return _blocked("wrong-recovery-endpoint")
+    if set(intent["affected_boundary_refs"]).intersection(location["boundary_refs"]):
+        return _blocked("recovery-inside-operation-boundary")
+    backup = evidence.get("backup") if evidence is not None else None
+    snapshot = backup.get("snapshot_id") if isinstance(backup, dict) else None
+    if _matches(snapshot, r"[0-9a-f]{64}") and snapshot != "0" * 64 and snapshot != location["snapshot_id"]:
+        return _blocked("wrong-recovery-generation")
+    custody = assess_local_custody(expected, evidence, now=now, manifest=manifest, restored_tree=restored_tree)
+    checks = {kind: custody[kind] for kind in ("backup", "integrity", "restore", "tree")}
+    if custody["outcome"] != "verified":
+        return _blocked(custody.get("reason", "custody-not-verified")) | checks
+    return {"outcome": "recovery-evidence-verified", "authority_boundary": PREFLIGHT_AUTHORITY} | checks
+
+
+def check_local_recovery_preflight(
+    intent_path: Path, expectation: Path, evidence: Path, manifest: Path | None,
+    restored_tree: Path | None,
+) -> dict[str, Any]:
+    try:
+        intent = _read(intent_path)
+        validate(intent, load_schema("core", "local-recovery-intent.v1.schema.json"))
+    except (OSError, ValidationFailure, ValueError, RecursionError):
+        return _blocked("intent-unavailable-or-invalid")
+    try:
+        expected, observed, manifest_value = _read_inputs(expectation, evidence, manifest)
+        return _assess_recovery_preflight(
+            intent, expected, observed, now=datetime.now(timezone.utc),
+            manifest=manifest_value, restored_tree=restored_tree,
+        )
+    except (OSError, ValidationFailure, ValueError, RecursionError):
+        return _blocked("input-unavailable-or-invalid")

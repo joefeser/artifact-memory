@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://artifact-memory.dev/schemas/core/local-recovery-intent/v1",
+  "title": "Artifact Memory local recovery preflight intent",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_id", "operation_ref", "operation", "scope_ref", "affected_boundary_refs", "recovery_location"],
+  "properties": {
+    "schema_id": {"const": "artifact-memory/local-recovery-intent/v1"},
+    "operation_ref": {"type": "string", "pattern": "^operation://[A-Za-z0-9._~-]{1,64}/[A-Za-z0-9._~-]{1,64}$"},
+    "operation": {"enum": ["deploy", "teardown"]},
+    "scope_ref": {"type": "string", "pattern": "^scope://[A-Za-z0-9._~-]+/[A-Za-z0-9._~-]+$"},
+    "affected_boundary_refs": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^boundary://[A-Za-z0-9._~-]{1,64}/[A-Za-z0-9._~-]{1,64}$"}
+    },
+    "recovery_location": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["domain", "endpoint_ref", "snapshot_id", "boundary_refs"],
+      "properties": {
+        "domain": {"const": "artifact-memory-context"},
+        "endpoint_ref": {"type": "string", "pattern": "^endpoint://[A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~-]+)?$"},
+        "snapshot_id": {"type": "string", "pattern": "^[0-9a-f]{64}$", "not": {"const": "0000000000000000000000000000000000000000000000000000000000000000"}},
+        "boundary_refs": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {"type": "string", "pattern": "^boundary://[A-Za-z0-9._~-]{1,64}/[A-Za-z0-9._~-]{1,64}$"}
+        }
+      }
+    }
+  }
+}
