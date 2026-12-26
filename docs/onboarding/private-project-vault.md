@@ -84,6 +84,32 @@ verification behaves as before. Capture does not perform backup, sync,
 disclosure, or knowledge admission; those remain separate operations. This
 slice does not install a shared agent hook or contact a service.
 
+### Opt in once for the maintained manifest check
+
+In a private local shell, point `AM_MANIFEST_CHECK_VAULT` at an existing
+approved vault using its absolute path. Then run the same manifest check
+used by the platform matrix:
+
+```bash
+export AM_MANIFEST_CHECK_VAULT="$AM_VAULT_ROOT"
+python3 scripts/run_manifest_conformance.py --check
+```
+
+Do not set this variable in shared CI. An unset variable leaves the command
+unchanged. Capture is local and requires a clean Git checkout and the
+checked-in default fixture; standalone verification and ordinary check runs
+without capture do not need that opt-in. Do not edit or switch the checkout
+while the check runs.
+
+The usual receipt stays on stdout. A separate JSON line on stderr reports
+`manifest_check_capture`. Capture registers the source commit, matched
+receipt ID and vector-set digest, not test output, file bytes, paths, claims,
+or decisions. A match captured a second time at the same commit is a
+duplicate. A failed check does not capture; an invalid capture destination
+or a changed source exits nonzero with a separate capture diagnostic.
+Repeat the same command after correcting a transient storage failure. Keep
+the result private and curate/admit any knowledge separately.
+
 ## Create one record outside the repository
 
 Choose a private root and create it with owner-only permissions:
