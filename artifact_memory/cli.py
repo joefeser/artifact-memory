@@ -53,6 +53,7 @@ from .coordination_sync import (
     sync as sync_coordination,
     validate_sync_receipt,
 )
+from .local_custody import check_local_custody
 from .projection import project_records, records_with_provenance, related_records, search_records, search_receipt
 from .release import (
     render_release_candidate_verification_receipt,
@@ -223,6 +224,12 @@ def main(argv: list[str] | None = None) -> int:
     verify.add_argument("--policy", type=Path, help="exact digest-bound scan policy used by the manifest")
     verify.add_argument("--capture-vault", type=Path, help="capture a successful verification in an existing private local vault")
     verify.add_argument("--json", action="store_true", dest="as_json")
+    custody = subparsers.add_parser("check-local-custody", help="check one backup generation and locally restored tree")
+    custody.add_argument("expectation", type=Path)
+    custody.add_argument("evidence", type=Path)
+    custody.add_argument("--manifest", type=Path)
+    custody.add_argument("--restored-tree", type=Path)
+    custody.add_argument("--json", action="store_true", dest="as_json")
     diff = subparsers.add_parser("diff")
     diff.add_argument("before", type=Path)
     diff.add_argument("after", type=Path)
@@ -670,6 +677,10 @@ def main(argv: list[str] | None = None) -> int:
         if result["outcome"] == "verified":
             return EXIT_INVALID if result.get("capture", {}).get("outcome") == "failed" else EXIT_OK
         return EXIT_UNSUPPORTED if result["outcome"] in {"policy-required", "unsupported"} else EXIT_INVALID
+    if args.command == "check-local-custody":
+        result = check_local_custody(args.expectation, args.evidence, args.manifest, args.restored_tree)
+        _receipt(result, args.as_json)
+        return EXIT_OK if result["outcome"] == "verified" else EXIT_INVALID
     if args.command == "diff":
         try:
             before = load_json(args.before)
