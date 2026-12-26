@@ -2,6 +2,7 @@ from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
+from unittest.mock import patch
 import subprocess
 import sys
 import tempfile
@@ -119,6 +120,38 @@ class LocalCustodyTests(unittest.TestCase):
         self.manifest, scan = scan_path(self.tree)
         self.assertEqual(scan["outcome"], "complete")
         self.assertEqual(self.assess()["tree"], "manifest-mismatch")
+
+    def pin_extended_manifest(self, declaration):
+        payload = {key: value for key, value in self.manifest.items() if key not in {"manifest_id", "tree_digest"}}
+        payload["extensions"] = {"https://synthetic.example/restore-proof": declaration}
+        self.manifest.update(
+            extensions=payload["extensions"],
+            manifest_id="manifest://" + sha256_bytes(canonical_bytes(payload)).removeprefix("sha-256:"),
+        )
+        digest = sha256_bytes(canonical_bytes(self.manifest))
+        self.expectation["source_manifest_digest"] = digest
+        for kind in ("backup", "integrity", "restore"):
+            self.evidence[kind]["source_manifest_digest"] = digest
+
+    def test_unknown_required_manifest_extension_blocks_before_reading_tree(self):
+        self.pin_extended_manifest({"version": "v1", "required": True, "value": {}})
+        with patch("artifact_memory.local_custody.scan_path", wraps=scan_path) as scan:
+            result = self.assess()
+        self.assertEqual(result["restore"], "verified")
+        self.assertEqual(result["tree"], "unsupported")
+        self.assertEqual(result["outcome"], "not-verified")
+        scan.assert_not_called()
+
+    def test_unknown_optional_manifest_extension_stays_opaque(self):
+        self.pin_extended_manifest({"version": "v1", "required": False, "value": {}})
+        source = deepcopy(self.manifest)
+        self.assertEqual(self.assess()["outcome"], "verified")
+        self.assertEqual(self.manifest, source)
+
+    def test_malformed_manifest_extension_is_invalid(self):
+        self.pin_extended_manifest({"version": "v1", "required": True})
+        self.assertEqual(self.assess()["tree"], "invalid")
+        self.assertEqual(self.assess()["outcome"], "not-verified")
 
     def test_tree_containing_unexpected_link_is_incomplete(self):
         try:

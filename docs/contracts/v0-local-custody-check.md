@@ -39,6 +39,9 @@ The restore observation requires reported content verification and an
 initially empty isolated target. In addition, the checker must see the
 actual restored tree and compare every admitted entry with an independently
 pinned, complete manifest using the default ordinary-tree scan profile.
+This checker supports no required manifest extensions: such declarations
+give an `unsupported` tree status before scanning. Well-formed optional
+declarations stay opaque and digest-bound; malformed declarations are invalid.
 It checks relative paths, types, lengths, and file digests, not ownership,
 ACLs, encryption at rest or application correctness. Keep the private
 input files and tree stable during the check. Bounds: 4,096 entries and

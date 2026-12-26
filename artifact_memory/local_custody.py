@@ -9,6 +9,7 @@ import stat
 from typing import Any
 
 from .canonical import canonical_bytes, sha256_bytes
+from .extensions import ExtensionFailure, preserve_extensions
 from .scan import ScanLimits, make_scan_policy, scan_path, validate_manifest_identity
 from .validator import ValidationFailure, load_json_bytes
 
@@ -110,6 +111,14 @@ def _verify_tree(root: Path | None, manifest: Any, expected_digest: str) -> str:
         validate_manifest_identity(manifest)
         if sha256_bytes(canonical_bytes(manifest)) != expected_digest:
             return "manifest-mismatch"
+        if "extensions" in manifest:
+            try:
+                preserve_extensions({}, {
+                    "schema_id": "artifact-memory/extension-bundle/v1",
+                    "extensions": manifest["extensions"],
+                })
+            except ExtensionFailure as exc:
+                return "unsupported" if exc.code == "required-extension-unsupported" else "invalid"
         policy = make_scan_policy()
         entries = manifest["entries"]
         if (
