@@ -44,6 +44,7 @@ boundary, not identifiers, filenames, digests, timestamps, or input text. The
 result is for this local invocation: it is not a token, a transferable proof
 about an operation, or acceptance of a destructive action. Keep input files
 and any retained receipts outside Git. Supply the actual current intent and
-expectations for each run; do not reuse old stdout as a preflight. Pending
-work includes a privately auditable, exact-operation owner exception
-contract, retention/alert policy and any separately authorized activation.
+expectations for each run; do not reuse old stdout as a preflight. The
+[local owner exception audit](v0-local-owner-exception.md) is separate
+and cannot change this verdict. Retention/alert policy and any separately
+authorized activation remain pending.
