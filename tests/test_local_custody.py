@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 from artifact_memory.canonical import canonical_bytes, sha256_bytes
-from artifact_memory.local_custody import assess_local_custody
+from artifact_memory.local_custody import assess_local_custody, check_local_recovery_preflight
 from artifact_memory.scan import scan_path
 
 
@@ -175,3 +175,107 @@ class LocalCustodyTests(unittest.TestCase):
         for result in (absent, malformed):
             self.assertNotIn("do-not-echo", result.stdout + result.stderr)
             self.assertNotIn("unexpected-private-field", result.stdout + result.stderr)
+
+    def preflight_fixture(self):
+        stamp = (datetime.now(timezone.utc) - timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        expected, evidence = deepcopy(self.expectation), deepcopy(self.evidence)
+        expected["material_change_at"] = stamp
+        for kind in ("backup", "integrity", "restore"):
+            evidence[kind]["observed_at"] = stamp
+        intent = {
+            "schema_id": "artifact-memory/local-recovery-intent/v1",
+            "operation_ref": "operation://synthetic/retire-test-scope",
+            "operation": "teardown",
+            "scope_ref": expected["scope_ref"],
+            "affected_boundary_refs": ["boundary://synthetic/affected-guest", "boundary://synthetic/shared-pool"],
+            "recovery_location": {
+                "domain": "artifact-memory-context",
+                "endpoint_ref": expected["endpoint_ref"],
+                "snapshot_id": evidence["backup"]["snapshot_id"],
+                "boundary_refs": ["boundary://synthetic/recovery-guest", "boundary://synthetic/recovery-pool"],
+            },
+        }
+        return intent, expected, evidence
+
+    def write_preflight(self, intent, expected, evidence):
+        paths = tuple(self.root / name for name in ("private-intent", "private-expectation", "private-evidence", "private-manifest"))
+        for path, data in zip(paths, (intent, expected, evidence, self.manifest)):
+            path.write_bytes(canonical_bytes(data))
+        return paths
+
+    def test_preflight_cli_distinguishes_external_recovery_and_shared_parent(self):
+        intent, expected, evidence = self.preflight_fixture()
+        paths = self.write_preflight(intent, expected, evidence)
+        command = [
+            sys.executable, "-m", "artifact_memory", "check-local-recovery-preflight",
+            *map(str, paths[:3]), "--manifest", str(paths[3]), "--restored-tree", str(self.tree), "--json",
+        ]
+        expected_codes = [
+            (["boundary://synthetic/recovery-guest", "boundary://synthetic/recovery-pool"], 0, "recovery-evidence-verified", None),
+            (["boundary://synthetic/recovery-guest", "boundary://synthetic/shared-pool"], 2, "blocked", "recovery-inside-operation-boundary"),
+        ]
+        for boundaries, exit_code, outcome, reason in expected_codes:
+            with self.subTest(outcome=outcome):
+                intent["recovery_location"]["boundary_refs"] = boundaries
+                self.write_preflight(intent, expected, evidence)
+                cli = subprocess.run(command, cwd=ROOT, text=True, capture_output=True, check=False)
+                self.assertEqual(cli.returncode, exit_code, cli.stderr)
+                receipt = json.loads(cli.stdout)
+                self.assertEqual(receipt["outcome"], outcome)
+                self.assertEqual(receipt.get("reason"), reason)
+                self.assertIn("not approval", receipt["authority_boundary"])
+                if exit_code == 0:
+                    self.assertEqual(receipt["tree"], "verified")
+                self.assertEqual(cli.stderr, "")
+                for private_value in ("synthetic", "private-", str(self.tree), "a" * 64, expected["source_manifest_digest"], expected["material_change_at"]):
+                    self.assertNotIn(private_value, cli.stdout)
+
+    def test_preflight_rejects_mismatched_bindings_and_application_recovery(self):
+        for container, field, value, reason in (
+            (None, "scope_ref", "scope://synthetic/other", "wrong-operation-scope"),
+            ("recovery_location", "endpoint_ref", "endpoint://synthetic/other", "wrong-recovery-endpoint"),
+            ("recovery_location", "snapshot_id", "b" * 64, "wrong-recovery-generation"),
+            ("recovery_location", "domain", "application-database", "intent-unavailable-or-invalid"),
+            ("recovery_location", "boundary_refs", [], "intent-unavailable-or-invalid"),
+            (None, "affected_boundary_refs", ["boundary://synthetic/shared-pool"] * 2, "intent-unavailable-or-invalid"),
+            (None, "owner_exception", {"reason": "fixture only"}, "intent-unavailable-or-invalid"),
+        ):
+            with self.subTest(field=field, value=value):
+                intent, expected, evidence = self.preflight_fixture()
+                target = intent if container is None else intent[container]
+                target[field] = value
+                paths = self.write_preflight(intent, expected, evidence)
+                with patch("artifact_memory.local_custody.scan_path", wraps=scan_path) as scan:
+                    result = check_local_recovery_preflight(*paths, self.tree)
+                self.assertEqual(result["outcome"], "blocked")
+                self.assertEqual(result["reason"], reason)
+                scan.assert_not_called()
+
+    def test_preflight_never_substitutes_custody_observation_for_recovery(self):
+        for case, field, status in (
+            ("missing", "backup", "missing"),
+            ("backup-only", "restore", "missing"),
+            ("same-stack", "backup", "same-stack"),
+            ("stale-backup", "backup", "stale"),
+            ("wrong-observation-scope", "restore", "wrong-scope"),
+            ("tree-unavailable", "tree", "missing"),
+        ):
+            with self.subTest(case=case):
+                intent, expected, evidence = self.preflight_fixture()
+                tree = self.tree
+                if case == "backup-only":
+                    evidence.pop("restore")
+                elif case == "same-stack":
+                    evidence["backup"]["custody"] = "same-stack"
+                elif case == "stale-backup":
+                    evidence["backup"]["observed_at"] = "2026-01-01T00:00:00Z"
+                elif case == "wrong-observation-scope":
+                    evidence["restore"]["scope_ref"] = "scope://synthetic/other"
+                elif case == "tree-unavailable":
+                    tree = None
+                paths = self.write_preflight(intent, expected, evidence)
+                if case == "missing":
+                    paths[2].unlink()
+                result = check_local_recovery_preflight(*paths, tree)
+                self.assertEqual(result["outcome"], "blocked")
+                self.assertEqual(result[field], status)

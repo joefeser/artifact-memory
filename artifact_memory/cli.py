@@ -53,7 +53,7 @@ from .coordination_sync import (
     sync as sync_coordination,
     validate_sync_receipt,
 )
-from .local_custody import check_local_custody
+from .local_custody import check_local_custody, check_local_recovery_preflight
 from .projection import project_records, records_with_provenance, related_records, search_records, search_receipt
 from .release import (
     render_release_candidate_verification_receipt,
@@ -230,6 +230,13 @@ def main(argv: list[str] | None = None) -> int:
     custody.add_argument("--manifest", type=Path)
     custody.add_argument("--restored-tree", type=Path)
     custody.add_argument("--json", action="store_true", dest="as_json")
+    recovery = subparsers.add_parser("check-local-recovery-preflight", help="check local recovery evidence against a proposed operation")
+    recovery.add_argument("intent", type=Path)
+    recovery.add_argument("expectation", type=Path)
+    recovery.add_argument("evidence", type=Path)
+    recovery.add_argument("--manifest", type=Path)
+    recovery.add_argument("--restored-tree", type=Path)
+    recovery.add_argument("--json", action="store_true", dest="as_json")
     diff = subparsers.add_parser("diff")
     diff.add_argument("before", type=Path)
     diff.add_argument("after", type=Path)
@@ -681,6 +688,10 @@ def main(argv: list[str] | None = None) -> int:
         result = check_local_custody(args.expectation, args.evidence, args.manifest, args.restored_tree)
         _receipt(result, args.as_json)
         return EXIT_OK if result["outcome"] == "verified" else EXIT_INVALID
+    if args.command == "check-local-recovery-preflight":
+        result = check_local_recovery_preflight(args.intent, args.expectation, args.evidence, args.manifest, args.restored_tree)
+        _receipt(result, args.as_json)
+        return EXIT_OK if result["outcome"] == "recovery-evidence-verified" else EXIT_INVALID
     if args.command == "diff":
         try:
             before = load_json(args.before)
